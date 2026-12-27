@@ -1,137 +1,65 @@
-name: Build Divine Arena Clash APK
-​on:
-push:
-branches: [main, master]
-workflow_dispatch:
-​jobs:
-build-android-apk:
-runs-on: ubuntu-latest
-​steps:
-- name: Checkout game repository
-uses: actions/checkout@v4
-​- name: Setup Node.js
-uses: actions/setup-node@v4
-with:
-node-version: '20'
-​- name: Setup Java 21
-uses: actions/setup-java@v4
-with:
-distribution: 'temurin'
-java-version: '21'
-​- name: Prepare web game directory
-run: |
-set -e
-mkdir -p www
-​# Automatically extract the uploaded .zip file if present
-ZIP_FILE=$(find . -maxdepth 2 -name ".zip" -not -path "./www/" -not -path "./android/*" | head -n 1)
-if [ -n "$ZIP_FILE" ]; then
-echo "Found zip archive: $ZIP_FILE - extracting..."
-mkdir -p extracted_game
-unzip -q -o "$ZIP_FILE" -d extracted_game
-fi
-​# Locate index.html inside the extracted folder or repo root
-INDEX_PATH=$(find . -maxdepth 4 -name "index.html" -not -path "./www/" -not -path "./android/" | head -n 1)
-if [ -z "$INDEX_PATH" ]; then
-echo "ERROR: Could not find index.html!"
-exit 1
-fi
-​GAME_DIR=$(dirname "$INDEX_PATH")
-cp "$GAME_DIR/index.html" www/
-if [ -d "$GAME_DIR/dist" ]; then
-cp -r "$GAME_DIR/dist" www/
-fi
-if [ -d "$GAME_DIR/assets" ]; then
-cp -r "$GAME_DIR/assets" www/
-fi
-​- name: Initialize Capacitor Android project
-run: |
-set -e
-if [ ! -f package.json ]; then
-npm init -y
-fi
-​npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
-​cat << 'EOF' > capacitor.config.json
 {
-"appId": "com.divinearena.clash",
-"appName": "Divine Arena Clash",
-"webDir": "www",
-"android": {
-"allowMixedContent": true,
-"backgroundColor": "#000000"
+  "name": "Build Divine Arena Clash APK",
+  "on": {
+    "push": {
+      "branches": ["main", "master"]
+    },
+    "workflow_dispatch": {}
+  },
+  "jobs": {
+    "build-android-apk": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "name": "Checkout game repository",
+          "uses": "actions/checkout@v4"
+        },
+        {
+          "name": "Setup Node.js",
+          "uses": "actions/setup-node@v4",
+          "with": {
+            "node-version": "20"
+          }
+        },
+        {
+          "name": "Setup Java 21",
+          "uses": "actions/setup-java@v4",
+          "with": {
+            "distribution": "temurin",
+            "java-version": "21"
+          }
+        },
+        {
+          "name": "Prepare web game directory",
+          "run": "python3 -c 'import os, shutil, zipfile; os.makedirs(\"www\", exist_ok=True); [zipfile.ZipFile(os.path.join(r, f)).extractall(\"extracted\") for r, ds, fs in os.walk(\".\") for f in fs if f.lower().endswith(\".zip\") and \"www\" not in r and \"android\" not in r]; g = next(r for r, ds, fs in os.walk(\".\") if \"index.html\" in fs and \"www\" not in r and \"android\" not in r); shutil.copy2(os.path.join(g, \"index.html\"), \"www/index.html\"); [shutil.copytree(os.path.join(g, s), os.path.join(\"www\", s), dirs_exist_ok=True) for s in (\"dist\", \"assets\") if os.path.isdir(os.path.join(g, s))]; print(\"Prepared from\", g)'"
+        },
+        {
+          "name": "Initialize Capacitor Android project",
+          "run": "if [ ! -f package.json ]; then npm init -y; fi && npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 && node -e 'require(\"fs\").writeFileSync(\"capacitor.config.json\", JSON.stringify({appId:\"com.divinearena.clash\",appName:\"Divine Arena Clash\",webDir:\"www\",android:{allowMixedContent:true,backgroundColor:\"#000000\"}}, null, 2))' && npx cap add android && npx cap sync android"
+        },
+        {
+          "name": "Configure fullscreen landscape mode",
+          "run": "python3 -c 'import pathlib; q = chr(34); p = pathlib.Path(\"android/app/src/main/AndroidManifest.xml\"); x = p.read_text(); x = x.replace(\"<application\", f\"<application android:hardwareAccelerated={q}true{q}\", 1); x = x.replace(f\"android:name={q}.MainActivity{q}\", f\"android:name={q}.MainActivity{q} android:screenOrientation={q}sensorLandscape{q}\", 1); p.write_text(x); m = pathlib.Path(\"android/app/src/main/java/com/divinearena/clash/MainActivity.java\"); m.parent.mkdir(parents=True, exist_ok=True); m.write_text(\"package com.divinearena.clash; import android.os.Bundle; import android.view.WindowManager; import androidx.core.view.WindowCompat; import androidx.core.view.WindowInsetsCompat; import androidx.core.view.WindowInsetsControllerCompat; import com.getcapacitor.BridgeActivity; public class MainActivity extends BridgeActivity { @Override protected void onCreate(Bundle s) { super.onCreate(s); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); hideBars(); } @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); } private void hideBars() { WindowCompat.setDecorFitsSystemWindows(getWindow(), false); WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()); if (c != null) { c.hide(WindowInsetsCompat.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); } } }\")'"
+        },
+        {
+          "name": "Build Android APK",
+          "working-directory": "android",
+          "run": "chmod +x gradlew && ./gradlew assembleDebug"
+        },
+        {
+          "name": "Prepare APK artifact",
+          "run": "mkdir -p release && cp android/app/build/outputs/apk/debug/app-debug.apk release/DivineArenaClash.apk"
+        },
+        {
+          "name": "Upload DivineArenaClash.apk",
+          "uses": "actions/upload-artifact@v4",
+          "with": {
+            "name": "DivineArenaClash-APK",
+            "path": "release/DivineArenaClash.apk",
+            "retention-days": 30
+          }
+        }
+      ]
+    }
+  }
 }
-}
-EOF
-​npx cap add android
-npx cap sync android
-​- name: Configure fullscreen landscape gaming mode
-run: |
-set -e
-​python3 - << 'PYEOF'
-import pathlib, re
-​manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-xml = manifest_path.read_text(encoding="utf-8")
-​if 'android:hardwareAccelerated' not in xml:
-xml = xml.replace('<application', '<application android:hardwareAccelerated="true"', 1)
-​if 'android:screenOrientation' not in xml:
-xml = re.sub(
-r'(<activity\b[^>]MainActivity[^>])(>)',
-r'\1 android:screenOrientation="sensorLandscape"\2',
-xml,
-count=1,
-flags=re.DOTALL
-)
-​manifest_path.write_text(xml, encoding="utf-8")
-PYEOF
-​mkdir -p android/app/src/main/java/com/divinearena/clash
-cat << 'EOF' > android/app/src/main/java/com/divinearena/clash/MainActivity.java
-package com.divinearena.clash;
-​import android.os.Bundle;
-import android.view.View;
-import android.view.WindowManager;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
-import com.getcapacitor.BridgeActivity;
-​public class MainActivity extends BridgeActivity {
-@Override
-protected void onCreate(Bundle savedInstanceState) {
-super.onCreate(savedInstanceState);
-getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-enableImmersiveFullscreen();
-}
-​@Override
-public void onWindowFocusChanged(boolean hasFocus) {
-super.onWindowFocusChanged(hasFocus);
-if (hasFocus) {
-enableImmersiveFullscreen();
-}
-}
-​private void enableImmersiveFullscreen() {
-WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-View decorView = getWindow().getDecorView();
-WindowInsetsControllerCompat controller =
-WindowCompat.getInsetsController(getWindow(), decorView);
-if (controller != null) {
-controller.hide(WindowInsetsCompat.Type.systemBars());
-controller.setSystemBarsBehavior(
-WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-);
-}
-}
-}
-EOF
-​- name: Build Android APK
-working-directory: android
-run: |
-chmod +x gradlew
-./gradlew assembleDebug
-​- name: Prepare APK artifact
-run: |
-mkdir -p release
-cp android/app/build/outputs/apk/debug/app-debug.apk release/DivineArenaClash.apk
-​- name: Upload DivineArenaClash.apk
-uses: actions/upload-artifact@v4
-with:
-name: DivineArenaClash-APK
-path: release/DivineArenaClash.apk
-retention-days: 30
